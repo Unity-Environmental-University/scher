@@ -16,6 +16,22 @@ export class WasmSociety {
         wasm.__wbg_wasmsociety_free(ptr, 0);
     }
     /**
+     * Lay more rows onto this Society, verbatim and in order — the same lay the constructor
+     * runs, so a Society built from rows A then extended with B reads exactly as one built
+     * from A+B. Returns how many were genuinely new; a slug already laid is inert.
+     * @param {string} rows_json
+     * @returns {number}
+     */
+    append(rows_json) {
+        const ptr0 = passStringToWasm0(rows_json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.wasmsociety_append(this.__wbg_ptr, ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] >>> 0;
+    }
+    /**
      * bucketsOf, one call → the WHOLE bucket structure as JSON. This is the design
      * law: the boundary is crossed once per read, not once per member.
      * @param {string} event

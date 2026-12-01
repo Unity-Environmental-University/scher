@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_wasmsociety_free: (a: number, b: number) => void;
+export const wasmsociety_append: (a: number, b: number, c: number) => [number, number, number];
 export const wasmsociety_bucketsOf: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const wasmsociety_has: (a: number, b: number, c: number) => number;
 export const wasmsociety_isOccluded: (a: number, b: number, c: number, d: number, e: number) => number;

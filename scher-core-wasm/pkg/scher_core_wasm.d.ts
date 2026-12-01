@@ -9,6 +9,12 @@ export class WasmSociety {
     free(): void;
     [Symbol.dispose](): void;
     /**
+     * Lay more rows onto this Society, verbatim and in order — the same lay the constructor
+     * runs, so a Society built from rows A then extended with B reads exactly as one built
+     * from A+B. Returns how many were genuinely new; a slug already laid is inert.
+     */
+    append(rows_json: string): number;
+    /**
      * bucketsOf, one call → the WHOLE bucket structure as JSON. This is the design
      * law: the boundary is crossed once per read, not once per member.
      */
@@ -61,6 +67,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_wasmsociety_free: (a: number, b: number) => void;
+    readonly wasmsociety_append: (a: number, b: number, c: number) => [number, number, number];
     readonly wasmsociety_bucketsOf: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly wasmsociety_has: (a: number, b: number, c: number) => number;
     readonly wasmsociety_isOccluded: (a: number, b: number, c: number, d: number, e: number) => number;

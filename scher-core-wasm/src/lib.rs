@@ -88,22 +88,32 @@ impl WasmSociety {
     #[wasm_bindgen(constructor)]
     pub fn new(rows_json: &str) -> Result<WasmSociety, JsError> {
         console_error_panic_hook::set_once(); // kernel panics become real messages
+        let mut society = WasmSociety { soc: Society::new() };
+        society.append(rows_json)?;
+        Ok(society)
+    }
+
+    /// Lay more rows onto this Society, verbatim and in order — the same lay the constructor
+    /// runs, so a Society built from rows A then extended with B reads exactly as one built
+    /// from A+B. Returns how many were genuinely new; a slug already laid is inert.
+    pub fn append(&mut self, rows_json: &str) -> Result<usize, JsError> {
         let rows: Vec<RowIn> =
             serde_json::from_str(rows_json).map_err(|e| JsError::new(&format!("rows_json: {e}")))?;
-        let mut soc = Society::new();
-        for r in rows {
-            soc.lay(EventRow {
-                slug: r.slug,
-                content: r.content,
-                name: r.name,
-                subject: r.subject,
-                object: r.object,
-                witnessed: r.witnessed,
-                laid_by: r.laid_by,
-                voltage: r.voltage,
-            });
-        }
-        Ok(WasmSociety { soc })
+        Ok(rows
+            .into_iter()
+            .filter(|r| {
+                self.soc.lay(EventRow {
+                    slug: r.slug.clone(),
+                    content: r.content.clone(),
+                    name: r.name.clone(),
+                    subject: r.subject.clone(),
+                    object: r.object.clone(),
+                    witnessed: r.witnessed,
+                    laid_by: r.laid_by.clone(),
+                    voltage: r.voltage.clone(),
+                })
+            })
+            .count())
     }
 
     pub fn size(&self) -> usize {
@@ -190,5 +200,36 @@ impl WasmSociety {
     #[wasm_bindgen(js_name = isOccluded)]
     pub fn is_occluded(&self, target: &str, as_of: Option<f64>) -> bool {
         is_occluded(&self.soc, target, as_of.map(|t| t as u64))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(slug: &str, witnessed: u64) -> String {
+        format!(r#"{{"slug":"{slug}","content":"c","witnessed":{witnessed}}}"#)
+    }
+    fn rows(slugs: &[(&str, u64)]) -> String {
+        format!("[{}]", slugs.iter().map(|(s, w)| row(s, *w)).collect::<Vec<_>>().join(","))
+    }
+
+    #[test]
+    fn appended_society_has_what_a_whole_one_has() {
+        let all = [("a", 1), ("b", 2), ("c", 3), ("d", 4)];
+        let whole = WasmSociety::new(&rows(&all)).unwrap();
+        let mut grown = WasmSociety::new(&rows(&all[..2])).unwrap();
+        assert_eq!(grown.append(&rows(&all[2..])).ok(), Some(2));
+        assert_eq!(grown.size(), whole.size());
+        for (slug, _) in all {
+            assert_eq!(grown.row_of(slug), whole.row_of(slug));
+        }
+    }
+
+    #[test]
+    fn appending_a_slug_already_laid_changes_nothing() {
+        let mut soc = WasmSociety::new(&rows(&[("a", 1)])).unwrap();
+        assert_eq!(soc.append(&rows(&[("a", 2), ("b", 3)])).ok(), Some(1));
+        assert_eq!(soc.size(), 2);
     }
 }

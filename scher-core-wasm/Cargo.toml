@@ -1,6 +1,6 @@
 [package]
 name = "scher-core-wasm"
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "MUSLIN — the wasm-bindgen boundary around scher-core: one compiled kernel instead of two hand-kept twins. This slice proves the toolchain, the package shape, and the boundary cost; it does not port the whole kernel or retire the TS twin."

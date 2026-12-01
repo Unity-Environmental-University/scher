@@ -72,7 +72,7 @@ version = "0.1.0"
 
 [[package]]
 name = "scher-core-wasm"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "scher-core",

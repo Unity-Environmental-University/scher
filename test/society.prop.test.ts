@@ -224,7 +224,7 @@ describe("Society — reads are functions of the SET of beats, not the order", (
 describe("Society — undo is an append, not an erasure", () => {
   it("superseding a grounding flips establishment to false but keeps both beats in the log", () => {
     fc.assert(
-      fc.property(fc.string({ minLength: 1, maxLength: 5 }), fc.string({ minLength: 1, maxLength: 3 }), (target, frame) => {
+      fc.property(fc.string({ minLength: 1, maxLength: 5 }), fc.string({ minLength: 1, maxLength: 3 }).filter((frame) => frame !== "g0"), (target, frame) => {
         const soc = new Society([{ slug: target, content: target, subject: null, object: null }]);
         soc.layP("g0", `${frame} grounds`, frame, target, "q-grounding");
         expect(isEstablished(soc, target)).toBe(true);

@@ -182,33 +182,27 @@ export function projectList<T>(
     const nextKeys: string[] = [];
     const nextTracked = new Map<string, Tracked<T>>();
 
-    // build/patch the node for each item, in list order.
-    for (const item of items) {
-      const k = key(item);
-      nextKeys.push(k);
-      const prev = tracked.get(k);
-      // TODO(socratic): if `changed` is undefined, we assume the row hasn't changed — should the default instead be to always re-render, honoring "view is current reading"?
-      if (prev && (!changed || !changed(prev.item, item))) {
-        // reuse the existing node untouched (stable — no reflow, selection kept).
-        nextTracked.set(k, { item, view: prev.view });
-      } else if (prev) {
-        // TODO(socratic): replaceWith on a changed row destroys its DOM subtree — focus, scroll, an open inline editor (the exact churn feed.ts fought) — so is "re-render" here truly a patch, or just rebuild-the-whole-list scoped down to one row?
-        // same key, datum changed: re-render, swap the node in place.
-        const view = renderOwned(() => render(item, k));
-        const previous = prev.view.node;
-        if (previous.parentNode && previous !== view.node) (previous as ChildNode).replaceWith(view.node);
-        prev.view.destroy();
+    // Keep mounted rows intact until every replacement renders successfully.
+    try {
+      for (const item of items) {
+        const k = key(item);
+        if (nextTracked.has(k)) throw new Error(`Duplicate row key: ${k}`);
+        nextKeys.push(k);
+        const prev = tracked.get(k);
+        const view = prev && (!changed || !changed(prev.item, item))
+          ? prev.view
+          : renderOwned(() => render(item, k));
         nextTracked.set(k, { item, view });
-      } else {
-        // a new row.
-        // TODO(socratic): why render immediately instead of deferring until insertBefore in the ordering phase?
-        nextTracked.set(k, { item, view: renderOwned(() => render(item, k)) });
       }
+    } catch (error) {
+      for (const [k, row] of nextTracked) {
+        if (tracked.get(k)?.view !== row.view) row.view.destroy();
+      }
+      throw error;
     }
 
-    // remove rows whose key is gone.
     for (const [k, t] of tracked) {
-      if (!nextTracked.has(k)) {
+      if (nextTracked.get(k)?.view !== t.view) {
         (t.view.node as ChildNode).remove?.();
         t.view.destroy();
       }

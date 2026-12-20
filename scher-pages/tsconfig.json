@@ -14,7 +14,7 @@
     // rootDir — scher is a peer dependency here, consumed the way any other
     // consumer consumes it. Which also means this package typechecks against
     // the same public surface everyone else gets.
-    "paths": { "scher": ["../dist/index.d.ts"], "scher/*": ["../dist/*.d.ts"] }
+    "paths": { "scher": ["../dist/index.d.ts"], "scher/*.js": ["../dist/*.d.ts"], "scher/*": ["../dist/*.d.ts"] }
   },
   "include": ["src"]
 }

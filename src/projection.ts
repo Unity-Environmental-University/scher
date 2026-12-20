@@ -39,6 +39,45 @@ export interface Projection {
   destroy(): void;
 }
 
+// A synchronous render owns only the projections and readings it creates.
+// Keep the handles even when a nested story returns just its DOM node.
+interface RenderScope {
+  children: Projection[];
+  cleanup: Unsubscribe[];
+}
+let rendering: RenderScope | undefined;
+
+export function onRenderCleanup(cleanup: Unsubscribe): void {
+  rendering?.cleanup.push(cleanup);
+}
+
+function own<P extends Projection>(child: P): P {
+  rendering?.children.push(child);
+  return child;
+}
+
+function renderOwned(draw: () => Node): Projection {
+  const parent = rendering;
+  const scope: RenderScope = { children: [], cleanup: [] };
+  rendering = scope;
+  const destroy = () => {
+    for (const child of scope.children.splice(0)) child.destroy();
+    for (const cleanup of scope.cleanup.splice(0)) cleanup();
+  };
+  try {
+    const node = draw();
+    // A row can be a projection that swaps its own node. Follow that handle
+    // so keyed reconciliation never reinserts a detached, stale row.
+    const root = scope.children.find(child => child.node === node);
+    return { get node() { return root?.node ?? node; }, destroy };
+  } catch (error) {
+    destroy();
+    throw error;
+  } finally {
+    rendering = parent;
+  }
+}
+
 /** Render a reading into a DOM node. The "standpoint": given the current value, project
  *  it. Called once per re-observation. Should be PURE in (value → node) — side effects
  *  (event wiring) belong on the node it returns (use el()'s `on`, or dom.on()). */
@@ -56,33 +95,30 @@ export type RenderFn<T> = (value: T) => Node;
  *  status chip, a header). */
 // TODO(socratic): I assume subscribe() delivers the first reading synchronously — if a Read<T> ever defers its first emission, `node` returns undefined typed as Node; is that contract written anywhere but in my hope?
 export function project<T>(read: Read<T>, render: RenderFn<T>): Projection {
-  let current: Node;
-  let mounted = false;
-
-  // TODO(socratic): why track `mounted` separately instead of checking `current !== undefined`?
+  let current: Projection;
+  let disposed = false;
   const unsub: Unsubscribe = read.subscribe((value) => {
-    const next = render(value);
-    if (!mounted) {
-      current = next;
-      mounted = true;
-      return;
+    // A parent's listener can tear down this view earlier in the same snapshot.
+    if (disposed) return;
+    const next = renderOwned(() => render(value));
+    if (current) {
+      const previous = current.node;
+      if (previous.parentNode && previous !== next.node) (previous as ChildNode).replaceWith(next.node);
+      current.destroy();
     }
-    // TODO(socratic): if the old reading isn't in the DOM yet (re-observe fires before mount), I silently drop the swap and only update `current` — does the caller who cached `.node` before mounting ever learn their node is now a stale reading?
-    // swap in place: the new reading takes the old reading's spot in the DOM.
-    if (current.parentNode) (current as ChildNode).replaceWith(next);
     current = next;
   });
 
-  return {
+  return own({
     get node(): Node {
-      // TODO(socratic): should we throw here if called before first subscription delivers, or is returning an uninitialized Node expected?
-      return current;
+      return current.node;
     },
     destroy(): void {
-      // TODO(socratic): should destroy() unsubscribe before or after current is accessed one last time by a caller?
+      disposed = true;
       unsub();
+      current.destroy();
     },
-  };
+  });
 }
 
 // ── keyed list projection ────────────────────────────────────────────────────
@@ -120,7 +156,7 @@ export interface ListProjection<T> extends Projection {
 
 interface Tracked<T> {
   item: T;
-  node: Node;
+  view: Projection;
 }
 
 /** projectList(cell, container, opts) → a container whose children are the keyed
@@ -139,43 +175,44 @@ export function projectList<T>(
 ): ListProjection<T> {
   const { key, render, changed } = opts;
   let tracked = new Map<string, Tracked<T>>();
+  let disposed = false;
 
   const reconcile = (items: ReadonlyArray<T>): void => {
+    if (disposed) return;
     const nextKeys: string[] = [];
     const nextTracked = new Map<string, Tracked<T>>();
 
-    // build/patch the node for each item, in list order.
-    for (const item of items) {
-      const k = key(item);
-      nextKeys.push(k);
-      const prev = tracked.get(k);
-      // TODO(socratic): if `changed` is undefined, we assume the row hasn't changed — should the default instead be to always re-render, honoring "view is current reading"?
-      if (prev && (!changed || !changed(prev.item, item))) {
-        // reuse the existing node untouched (stable — no reflow, selection kept).
-        nextTracked.set(k, { item, node: prev.node });
-      } else if (prev) {
-        // TODO(socratic): replaceWith on a changed row destroys its DOM subtree — focus, scroll, an open inline editor (the exact churn feed.ts fought) — so is "re-render" here truly a patch, or just rebuild-the-whole-list scoped down to one row?
-        // same key, datum changed: re-render, swap the node in place.
-        const node = render(item, k);
-        if (prev.node.parentNode) (prev.node as ChildNode).replaceWith(node);
-        nextTracked.set(k, { item, node });
-      } else {
-        // a new row.
-        // TODO(socratic): why render immediately instead of deferring until insertBefore in the ordering phase?
-        nextTracked.set(k, { item, node: render(item, k) });
+    // Keep mounted rows intact until every replacement renders successfully.
+    try {
+      for (const item of items) {
+        const k = key(item);
+        if (nextTracked.has(k)) throw new Error(`Duplicate row key: ${k}`);
+        nextKeys.push(k);
+        const prev = tracked.get(k);
+        const view = prev && (!changed || !changed(prev.item, item))
+          ? prev.view
+          : renderOwned(() => render(item, k));
+        nextTracked.set(k, { item, view });
       }
+    } catch (error) {
+      for (const [k, row] of nextTracked) {
+        if (tracked.get(k)?.view !== row.view) row.view.destroy();
+      }
+      throw error;
     }
 
-    // remove rows whose key is gone.
     for (const [k, t] of tracked) {
-      if (!nextTracked.has(k)) (t.node as ChildNode).remove?.();
+      if (nextTracked.get(k)?.view !== t.view) {
+        (t.view.node as ChildNode).remove?.();
+        t.view.destroy();
+      }
     }
 
     // order the DOM to match nextKeys, moving as few nodes as we can. Walk the desired
     // order; if the child at the cursor isn't the one we want, insert it there.
     let cursor: Node | null = container.firstChild;
     for (const k of nextKeys) {
-      const want = nextTracked.get(k)!.node;
+      const want = nextTracked.get(k)!.view.node;
       // TODO(socratic): is the non-null assertion on nextTracked.get(k)! safe because we only iterate nextKeys which are all in nextTracked, or could the map get modified concurrently?
       if (cursor === want) {
         cursor = cursor.nextSibling;
@@ -190,17 +227,19 @@ export function projectList<T>(
 
   const unsub = read.subscribe(reconcile);
 
-  return {
+  return own({
     container,
     get node(): Node {
       return container;
     },
     // TODO(socratic): I unsubscribe and forget my tracking, but the row nodes stay in the container — if destroy() means "the projection ends," why do its readings outlive it in the DOM, and who is now responsible for them?
     destroy(): void {
+      disposed = true;
       unsub();
+      for (const { view } of tracked.values()) view.destroy();
       tracked.clear();
     },
-  };
+  });
 }
 
 // ── a standpoint that owns a region (the component seam) ─────────────────────

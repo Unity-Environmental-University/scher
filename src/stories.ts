@@ -7,7 +7,7 @@
 
 import { derive, type Read } from "./cell.js";
 import { el, on } from "./dom.js";
-import { project, projectList } from "./projection.js";
+import { onRenderCleanup, project, projectList } from "./projection.js";
 import { eventView, type SuperjectArm } from "./eventview.js";
 import { createFisheye, type FisheyeOpts } from "./fisheye.js";
 import {
@@ -66,7 +66,9 @@ export {
  *  not a stored value. `read(soc)` is one of society.ts's read functions. */
 export function reading<T>(soc: Society, read: (s: Society) => T): Read<T> {
   // derive(compute, sources): re-derives whenever the society appends (rev bumps).
-  return derive(() => read(soc), [soc.rev]);
+  const derived = derive(() => read(soc), [soc.rev]);
+  onRenderCleanup(() => derived.dispose());
+  return derived;
 }
 
 // ── CARD STORY ────────────────────────────────────────────────────────────────
@@ -536,7 +538,8 @@ export function listStory(soc: Society, params: ListStoryParams): Node {
         ...(perElementMass ? { perElementMass } : {}),
       });
     };
-    read.subscribe((slugs) => {
+    let disposed = false;
+    const unsubscribe = read.subscribe((slugs) => {
       wire(slugs);
       // TRIPWIRE (the "black hole" bug): subscribe fires before container is attached
       // to the page, so getBoundingClientRect reads 0 and every row collapses to zero
@@ -544,9 +547,14 @@ export function listStory(soc: Society, params: ListStoryParams): Node {
       // just re-wires once more after attach, to pick up real row sizes.
       if (typeof requestAnimationFrame === "function" && !container.isConnected) {
         requestAnimationFrame(() => {
-          if (container.isConnected) wire(slugs);
+          if (!disposed && container.isConnected) wire(slugs);
         });
       }
+    });
+    onRenderCleanup(() => {
+      disposed = true;
+      unsubscribe();
+      handle?.teardown();
     });
   }
 

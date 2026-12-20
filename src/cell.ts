@@ -51,13 +51,30 @@ let batchDepth = 0;
 // TODO(socratic): pendingFlush holds bare functions, not Cell references — does this loose-coupling hide or reveal the cells involved, and can that hide cascading flushes?
 const pendingFlush = new Set<() => void>();
 
+// Every queued cell must get a chance to clear its queued flag, even if an earlier
+// observer failed. Rethrow the first failure after the rest have run.
+function notifyAll<T>(items: T[], notify: (item: T) => void): void {
+  let firstFailure: { error: unknown } | undefined;
+  for (const item of items) {
+    try {
+      notify(item);
+    } catch (error) {
+      firstFailure ??= { error };
+    }
+  }
+  if (firstFailure) throw firstFailure.error;
+}
+
 /** Run `fn`, coalescing every cell re-observation inside it into ONE notification
  *  wave at the end. Use when a single user act changes several cells and you want
  *  the views to re-project once, not once per cell. Re-entrant and exception-safe. */
 export function batch<R>(fn: () => R): R {
   batchDepth++;
+  let completed = false;
   try {
-    return fn();
+    const result = fn();
+    completed = true;
+    return result;
   } finally {
     batchDepth--;
     if (batchDepth === 0) {
@@ -66,7 +83,12 @@ export function batch<R>(fn: () => R): R {
       // TODO(socratic): a flush that sets a cell re-queues into pendingFlush — but nothing here re-drains that set outside a batch, so those late notifications fire immediately and un-coalesced; is that the wave you promised, or a second smaller wave the caller never asked for?
       const flushes = [...pendingFlush];
       pendingFlush.clear();
-      for (const flush of flushes) flush();
+      try {
+        notifyAll(flushes, flush => flush());
+      } catch (error) {
+        // A failed transaction's original error takes precedence over observer errors.
+        if (completed) throw error;
+      }
     }
   }
 }
@@ -136,7 +158,7 @@ export class Cell<T> implements Read<T> {
     // snapshot the subscriber set: a subscriber may unsubscribe (or subscribe) during
     // its own run, and mutating a Set mid-iteration is a footgun.
     // TODO(socratic): is the spread [...this.#subs] meant to be a cheap shallow copy, and does it hold if #subs contains millions of subscribers?
-    for (const sub of [...this.#subs]) sub(this.#value);
+    notifyAll([...this.#subs], sub => sub(this.#value));
   }
 
   subscribe(sub: Subscriber<T>): Unsubscribe {

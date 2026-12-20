@@ -94,7 +94,7 @@ export const isFull = (soc: Society, spec: BagSpec, opts?: CountedRead) =>
  *  is the behaviour a player expects and a silent drop is not. */
 export function addToBag(soc: Society, spec: BagSpec, key: string,
                          n = 1, by?: string): string | null {
-  const existing = slotOf(soc, spec, key);
+  const existing = valueOf(soc, spec, key) > 0 ? slotOf(soc, spec, key) : null;
   if (existing === null) {
     const free = firstFreeSlot(soc, spec);
     if (free === null) return null;                      // BAG FULL — refuse

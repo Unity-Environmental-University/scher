@@ -73,7 +73,7 @@ export function historyOf(soc: Society, params: HistoryParams = {}): HistoryEntr
     // occlusion is standpoint-relative and MUST be read at the same asOf,
     // or a beat occluded later reads as struck-through in a past you are
     // visiting — the past would change every time the present did.
-    occluded: isOccluded(soc, r.slug),
+    occluded: isOccluded(soc, r.slug, asOf),
     isEdge: r.subject !== null && r.object !== null,
   }));
 }

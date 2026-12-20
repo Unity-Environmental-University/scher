@@ -196,7 +196,7 @@ function reset() {
   spec = { id: "job-1", w: 8, h: 8, kinds: kindsFor(match, JOB, [WX]), seed: 2026 };
   soc = new Society();
   openBoard(soc, spec, "job");
-  rec = emptyRecord(match, spec.kinds);
+  rec = emptyRecord(match, ALL.length);
   turn = 0;
   render();
 }
@@ -247,7 +247,7 @@ function sideHtml(p) {
   const dist = distribution(affinityOf(p, spec.kinds));
   const pull = dist.map((d,i)=>[glyphs[i],d]).sort((a,b)=>b[1]-a[1]).slice(0,2)
     .map(([g,d])=>`${g}${(d*spec.kinds).toFixed(1)}×`).join("  ");
-  const tally = rec.cleared[p.id].map((n,i)=>n?`${glyphs[i]}${n}`:"").filter(Boolean).join(" ") || "—";
+  const tally = rec.cleared[p.id].map((n,i)=>n?`${ALL[i]}${n}`:"").filter(Boolean).join(" ") || "—";
   return `<h2>${p.name}</h2>
     <div class="star">${p.stars.map(s=>s.wish).join("<br>")}</div>
     <div class="pull">pulls ${pull}</div>
@@ -321,11 +321,12 @@ function render() {
 }
 
 function credit(who, before, after) {
+  const ids = gemsFor(match, JOB, [WX]);
   const b={}, a={};
   before.forEach(g=>g>=0&&(b[g]=(b[g]||0)+1));
   after.forEach(g=>g>=0&&(a[g]=(a[g]||0)+1));
   for (let g=0; g<spec.kinds; g++){ const gone=(b[g]||0)-(a[g]||0);
-    if (gone>0) rec.cleared[who.id][g]+=gone; }
+    if (gone>0) rec.cleared[who.id][ids[g]]+=gone; }
 }
 
 function playCard(who, idx=0) {
